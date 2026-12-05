@@ -1,0 +1,24 @@
+/* ============================================================
+   全局兜底样式 — 已对齐"浅色高级单色（OpenAI 风）"主题
+   仅保留不与组件类冲突的安全规则，颜色交由 globals.css + Tailwind 控制
+   ============================================================ */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  background: #f7f7f8;
+  color: #171717;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', sans-serif;
+}
+
+#root {
+  background: #f7f7f8;
+  color: #171717;
+}
+
+button {
+  cursor: pointer;
+}

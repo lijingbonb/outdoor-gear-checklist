@@ -1,0 +1,254 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* ============================================================
+   浅色高级单色主题 — OpenAI / ChatGPT 浅色模式风格
+   极浅灰底 · 纯白面 · 近黑字 · 黑色主按钮 · 极细灰边
+   ============================================================ */
+:root {
+  /* 单色强调（浅色下主操作=近黑底白字） */
+  --primary: #0d0d0d;
+  --primary-dark: #000000;
+  --primary-light: #262626;
+
+  /* 副色调（保留但低调） */
+  --secondary: #6b7280;
+  --secondary-light: #e5e7eb;
+
+  /* 状态颜色 */
+  --success: #16a34a;
+  --warning: #d97706;
+  --error: #dc2626;
+  --info: #2563eb;
+
+  /* 浅色表面体系 */
+  --background: #f7f7f8;        /* 页面底（OpenAI 极浅灰） */
+  --surface: #ffffff;           /* 卡片面 */
+  --surface-variant: #f5f5f5;   /* 次级面 */
+  --outline: #e5e5e5;           /* 边框（发丝灰） */
+  --outline-variant: #d4d4d4;   /* 强调边框 */
+  --foreground: #171717;        /* 主文字（近黑） */
+  --on-surface: #404040;        /* 次文字 */
+  --on-surface-variant: #737373;/* 弱文字 */
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', sans-serif;
+  background: #f7f7f8;
+  min-height: 100vh;
+  color: #171717;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 现代卡片 — 纯白面 + 发丝灰边 + 极淡阴影 */
+.glass {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  border: 1px solid #e5e5e5;
+  border-radius: 12px;
+}
+
+.glass-dark {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  border: 1px solid #e5e5e5;
+  border-radius: 12px;
+}
+
+.hover-glass {
+  transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.hover-glass:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  border-color: #d4d4d4;
+  transform: translateY(-1px);
+}
+
+/* 树形列表 */
+.tree-item {
+  transition: all 0.2s ease;
+}
+
+.tree-item.expanded > .tree-children {
+  max-height: 1000px;
+  opacity: 1;
+}
+
+.tree-item .tree-children {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: all 0.2s ease;
+}
+
+/* 平滑过渡 */
+@layer utilities {
+  .transition-smooth {
+    transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .transition-fast {
+    transition: all 100ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .active\:scale-95:active {
+    transform: scale(0.95);
+  }
+
+  @keyframes scaleIn {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  .animate-scale-in {
+    animation: scaleIn 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  @keyframes slideInFromRight {
+    from {
+      opacity: 0;
+      transform: translateX(20px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  .animate-slide-in-right {
+    animation: slideInFromRight 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+
+/* 尊重减弱动画设置 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Sonner Toast 定制 — 浅色 */
+:root {
+  --sonner-bg: #ffffff;
+  --sonner-border: #e5e5e5;
+  --sonner-text: #171717;
+  --sonner-close-button-color: #737373;
+}
+
+.sonner-toaster {
+  --front-toast-zindex: 9999;
+}
+
+.sonner-toast {
+  border-radius: 10px;
+  border: 1px solid var(--sonner-border);
+  background: var(--sonner-bg);
+  color: var(--sonner-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  padding: 12px 16px;
+  gap: 12px;
+}
+
+.sonner-toast[data-type='success'] {
+  border-color: rgba(22, 163, 74, 0.4);
+}
+
+.sonner-toast[data-type='success'] .sonner-toast-icon {
+  color: #16a34a;
+}
+
+.sonner-toast[data-type='error'] {
+  border-color: rgba(220, 38, 38, 0.4);
+}
+
+.sonner-toast[data-type='error'] .sonner-toast-icon {
+  color: #dc2626;
+}
+
+.sonner-toast[data-type='info'] {
+  border-color: rgba(37, 99, 235, 0.4);
+}
+
+.sonner-toast[data-type='info'] .sonner-toast-icon {
+  color: #2563eb;
+}
+
+.sonner-toast[data-type='warning'] {
+  border-color: rgba(217, 119, 6, 0.4);
+}
+
+.sonner-toast[data-type='warning'] .sonner-toast-icon {
+  color: #d97706;
+}
+
+.sonner-close-button {
+  background: transparent;
+  border: none;
+  color: var(--sonner-close-button-color);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sonner-close-button:hover {
+  background: #f0f0f0;
+  color: #171717;
+}
+
+.sonner-toast .sonner-title {
+  font-weight: 500;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.sonner-toast .sonner-description {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: #737373;
+}
+
+/* 滚动条美化 — 浅色 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d4d4d4;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b0b0b0;
+}
+
+/* 文字选区 */
+::selection {
+  background: rgba(13, 13, 13, 0.1);
+  color: #0d0d0d;
+}

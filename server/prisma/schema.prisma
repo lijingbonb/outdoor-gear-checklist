@@ -1,0 +1,73 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String    @id @default(uuid())
+  email     String    @unique
+  password  String // bcrypt 哈希,绝不存明文
+  createdAt DateTime  @default(now())
+  projects  Project[]
+  libraryItems LibraryItem[]
+}
+
+// 常用装备收藏库(用户手动维护,跨设备同步)
+model LibraryItem {
+  id        String    @id // 前端生成的 UUID
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  weight    Float?
+  price     Float?
+  notes     String?   @db.Text
+  updatedAt DateTime
+  deletedAt DateTime?
+
+  @@index([userId])
+}
+
+model Project {
+  id         String      @id // 前端生成的 UUID
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime
+  deletedAt  DateTime? // 墓碑,v2 用
+  categories Category[]
+  equipment  Equipment[]
+
+  @@index([userId])
+}
+
+model Category {
+  id        String    @id // 前端 UUID
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parentId  String? // 自引用 → 树
+  name      String
+  updatedAt DateTime
+  deletedAt DateTime?
+
+  @@index([projectId])
+}
+
+model Equipment {
+  id         String    @id // 前端 UUID
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  categoryId String?
+  name       String
+  weight     Float?
+  price      Float?
+  notes      String?   @db.Text
+  updatedAt  DateTime
+  deletedAt  DateTime?
+
+  @@index([projectId])
+}
