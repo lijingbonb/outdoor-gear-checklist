@@ -1,0 +1,133 @@
+name: Backend migration checks
+
+on:
+  push:
+    paths:
+      - 'server/**'
+      - '.github/workflows/backend.yml'
+  pull_request:
+    paths:
+      - 'server/**'
+      - '.github/workflows/backend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+        shell: bash
+    env:
+      GOTOOLCHAIN: local
+      JWT_SECRET: local-ci-validation-only
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: local-ci-password
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -plocal-ci-password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Unit tests and static checks
+        run: |
+          go test -count=1 ./...
+          go vet ./...
+
+      - name: Prepare independent test databases
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/backend-logs" bin
+          docker exec -i "$MYSQL_CONTAINER" mysql -uroot -plocal-ci-password <<'SQL'
+          CREATE DATABASE gear_integration_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE DATABASE gear_parity_node_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE DATABASE gear_parity_go_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          SQL
+          npm ci
+          npx prisma generate
+          DATABASE_URL=mysql://root:local-ci-password@127.0.0.1:3306/gear_parity_node_test npx prisma db push --skip-generate
+          go build -o bin/gear-api ./cmd/gear-api
+          DATABASE_URL=mysql://root:local-ci-password@127.0.0.1:3306/gear_parity_go_test ./bin/gear-api migrate
+
+      - name: Real MySQL integration tests
+        env:
+          GEAR_TEST_DATABASE_URL: mysql://root:local-ci-password@127.0.0.1:3306/gear_integration_test
+        run: go test -tags=integration -count=1 -v ./internal/api | tee "$RUNNER_TEMP/backend-logs/integration.log"
+
+      - name: Compare both backends and swap their databases
+        env:
+          PARITY_NODE_URL: http://127.0.0.1:13317
+          PARITY_GO_URL: http://127.0.0.1:13318
+          PARITY_JWT_SECRET: local-ci-validation-only
+          NODE_DB: mysql://root:local-ci-password@127.0.0.1:3306/gear_parity_node_test
+          GO_DB: mysql://root:local-ci-password@127.0.0.1:3306/gear_parity_go_test
+        run: |
+          set -euo pipefail
+          node_pid=''
+          go_pid=''
+          stop_servers() {
+            for server_pid in "$node_pid" "$go_pid"; do
+              if [[ -n "$server_pid" ]]; then
+                kill "$server_pid" 2>/dev/null || true
+                wait "$server_pid" 2>/dev/null || true
+              fi
+            done
+            node_pid=''
+            go_pid=''
+          }
+          trap stop_servers EXIT
+          start_servers() {
+            DATABASE_URL="$1" PORT=13317 node src/index.js >"$RUNNER_TEMP/backend-logs/node-$3.log" 2>&1 &
+            node_pid=$!
+            DATABASE_URL="$2" PORT=13318 ./bin/gear-api >"$RUNNER_TEMP/backend-logs/go-$3.log" 2>&1 &
+            go_pid=$!
+            for attempt in {1..60}; do
+              kill -0 "$node_pid" && kill -0 "$go_pid" || return 1
+              if curl --silent --fail --max-time 2 "$PARITY_NODE_URL/api/health" >/dev/null && curl --silent --fail --max-time 2 "$PARITY_GO_URL/api/health" >/dev/null; then
+                return 0
+              fi
+              sleep 1
+            done
+            echo 'Backends did not become ready' >&2
+            return 1
+          }
+          start_servers "$NODE_DB" "$GO_DB" r1
+          PARITY_RUN=ci-r1 PARITY_NUM=91001 go test -tags=parity -count=1 -v ./internal/parity | tee "$RUNNER_TEMP/backend-logs/parity-r1.log"
+          stop_servers
+          DATABASE_URL="$NODE_DB" ./bin/gear-api migrate
+          start_servers "$GO_DB" "$NODE_DB" r2
+          PARITY_RUN=ci-r2 PARITY_NUM=91002 PARITY_PREV_EMAIL=parity-ci-r1-a@example.com go test -tags=parity -count=1 -v ./internal/parity | tee "$RUNNER_TEMP/backend-logs/parity-r2.log"
+
+      - name: Cross-compile for Linux ARM64
+        run: GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o bin/gear-api-linux-arm64 ./cmd/gear-api
+
+      - name: Preserve diagnostic logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-logs
+          path: ${{ runner.temp }}/backend-logs
+          if-no-files-found: ignore

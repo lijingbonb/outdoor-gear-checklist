@@ -4,6 +4,12 @@ node_modules/
 # 构建产物（npm run build 重新生成）
 dist/
 
+# 后端（Go）的构建产物与测试输出
+server/bin/
+*.exe
+*.test
+*.out
+
 # 部署打包文件
 *.tar.gz
 

@@ -10,15 +10,15 @@ datasource db {
 model User {
   id        String    @id @default(uuid())
   email     String    @unique
-  password  String // bcrypt 哈希,绝不存明文
+  password  String
   createdAt DateTime  @default(now())
   projects  Project[]
   libraryItems LibraryItem[]
 }
 
-// 常用装备收藏库(用户手动维护,跨设备同步)
+
 model LibraryItem {
-  id        String    @id // 前端生成的 UUID
+  id        String    @id
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
@@ -32,13 +32,13 @@ model LibraryItem {
 }
 
 model Project {
-  id         String      @id // 前端生成的 UUID
+  id         String      @id
   userId     String
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   name       String
   createdAt  DateTime    @default(now())
   updatedAt  DateTime
-  deletedAt  DateTime? // 墓碑,v2 用
+  deletedAt  DateTime?
   categories Category[]
   equipment  Equipment[]
 
@@ -46,10 +46,10 @@ model Project {
 }
 
 model Category {
-  id        String    @id // 前端 UUID
+  id        String    @id
   projectId String
   project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  parentId  String? // 自引用 → 树
+  parentId  String?
   name      String
   updatedAt DateTime
   deletedAt DateTime?
@@ -58,7 +58,7 @@ model Category {
 }
 
 model Equipment {
-  id         String    @id // 前端 UUID
+  id         String    @id
   projectId  String
   project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   categoryId String?

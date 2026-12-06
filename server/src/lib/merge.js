@@ -1,5 +1,3 @@
-// 同步核心:按 id 做 upsert + 后写者赢(updatedAt 新的胜)。
-// 带所有权保护:一次推送只能动属于当前登录用户的项目及其子实体。
 const prisma = require('../db');
 
 function toDate(v) {
@@ -52,19 +50,19 @@ function pickLibraryItem(l, userId) {
   };
 }
 
-// 推送:整份数据按 id upsert,后写者赢
+
 async function pushData(userId, incoming) {
   const projects = Array.isArray(incoming.projects) ? incoming.projects : [];
   const categories = Array.isArray(incoming.categories) ? incoming.categories : [];
   const equipment = Array.isArray(incoming.equipment) ? incoming.equipment : [];
   const library = Array.isArray(incoming.library) ? incoming.library : [];
 
-  // 1) 项目(带所有权保护)
+
   for (const p of projects) {
     const row = pickProject(p, userId);
     const existing = await prisma.project.findUnique({ where: { id: row.id } });
     if (existing) {
-      if (existing.userId !== userId) continue; // 不是你的项目,拒绝改动
+      if (existing.userId !== userId) continue;
       if (row.updatedAt >= existing.updatedAt) {
         await prisma.project.update({
           where: { id: row.id },
@@ -76,7 +74,7 @@ async function pushData(userId, incoming) {
     }
   }
 
-  // 2) 确认本次推送中、确实属于本用户的项目 id 集合
+
   const pushedIds = [...new Set(projects.map((p) => String(p.id)))];
   const owned = await prisma.project.findMany({
     where: { id: { in: pushedIds }, userId },
@@ -84,7 +82,7 @@ async function pushData(userId, incoming) {
   });
   const ownedIds = new Set(owned.map((p) => p.id));
 
-  // 3) 分类(只能挂到自己的项目)
+
   for (const c of categories) {
     const row = pickCategory(c);
     if (!ownedIds.has(row.projectId)) continue;
@@ -102,7 +100,7 @@ async function pushData(userId, incoming) {
     }
   }
 
-  // 4) 装备(只能挂到自己的项目)
+
   for (const e of equipment) {
     const row = pickEquipment(e);
     if (!ownedIds.has(row.projectId)) continue;
@@ -128,7 +126,7 @@ async function pushData(userId, incoming) {
     }
   }
 
-  // 5) 常用装备收藏库(用户级,按 userId 归属 + 后写者赢)
+
   for (const l of library) {
     const row = pickLibraryItem(l, userId);
     const existing = await prisma.libraryItem.findUnique({ where: { id: row.id } });
@@ -152,7 +150,7 @@ async function pushData(userId, incoming) {
   }
 }
 
-// 拉取:返回当前用户全部未删除数据
+
 async function pullData(userId) {
   const projects = await prisma.project.findMany({ where: { userId, deletedAt: null } });
   const projectIds = projects.map((p) => p.id);
@@ -166,9 +164,9 @@ async function pullData(userId) {
   return { projects, categories, equipment, library };
 }
 
-// 软删除:把指定 id 置 deletedAt(墓碑),带所有权校验。
-// projects 按 userId 校验;categories/equipment 按其所属项目是否归本用户校验。
-// 级联由前端计算好 id 一并传入(分类子树 + 其下装备),这里只负责按 id 打墓碑。
+
+
+
 function uniqStr(arr) {
   return [...new Set((Array.isArray(arr) ? arr : []).map((x) => String(x)))];
 }
@@ -180,7 +178,7 @@ async function softDelete(userId, payload) {
   const equipmentIds = uniqStr(payload && payload.equipment);
   const libraryIds = uniqStr(payload && payload.library);
 
-  // 本用户拥有的项目 id(用于校验 category/equipment 归属)
+
   const owned = await prisma.project.findMany({ where: { userId }, select: { id: true } });
   const ownedIds = owned.map((p) => p.id);
 

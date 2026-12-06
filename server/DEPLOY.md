@@ -1,102 +1,134 @@
-# 后端部署指南(给服务器上的 AI 照做)
+# 后端部署与回滚
 
-## 目标
-把 `server/`(Express + Prisma + MySQL 的 API)部署到本服务器上线:
-数据库用**现有的 Docker MySQL 容器**,后端常驻运行,通过 nginx 反向代理以 `/api/*` 对外,和前端静态站(`../dist/`)同源。
+后端是一个可执行文件，读当前目录下的 `.env`，监听 `PORT`（默认 3001）。接口说明见 [README.md](README.md)。
 
-## 环境
-- 代码:本项目,后端在 `server/` 目录,前端构建产物在 `../dist/`。
-- 已有:Docker 里跑着 **MySQL**(本次要用)和 **Redis**(v1 用不到,见文末)。
-- 需要:宿主机有 **Node.js 18+**(没有就装,或用 node 容器跑后端)。
+下面以现有的服务器为例：MySQL 跑在 Docker 容器 `gear-mysql` 里，库叫 `gear_checklist`，后端由 pm2 管理、名字是 `gear-api`，nginx 把 `/api/` 转给后端。
 
----
+## 1. 构建（在开发机上）
 
-## 步骤
-
-### 1. 在 Docker MySQL 里建库 + 账号(必须 utf8mb4,否则中文乱码)
-先 `docker ps` 找到 MySQL 容器名(记为 `<MYSQL>`),用 root 建库:
-```bash
-docker exec -i <MYSQL> mysql -uroot -p'<ROOT_PASS>' -e "
-CREATE DATABASE IF NOT EXISTS gear_checklist CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER IF NOT EXISTS 'gear'@'%' IDENTIFIED BY '<DB_PASS>';
-GRANT ALL PRIVILEGES ON gear_checklist.* TO 'gear'@'%';
-FLUSH PRIVILEGES;"
-```
-
-### 2. 配置 server/.env
 ```bash
 cd server
-cp .env.example .env
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath \
+  -ldflags "-s -w -X main.version=$(git rev-parse --short HEAD)" \
+  -o bin/gear-api-linux-arm64 ./cmd/gear-api
 ```
-编辑 `.env`:
-- `JWT_SECRET` —— 长随机串,用 `openssl rand -hex 32` 生成一个填进去。
-- `PORT=3001`
-- `DATABASE_URL` —— **取决于后端怎么跑**,二选一:
-  - **后端跑在宿主机**(pm2/node):要求 MySQL 容器把 3306 发布到宿主(`docker ps` 里能看到 `0.0.0.0:3306->3306`):
-    `DATABASE_URL="mysql://gear:<DB_PASS>@127.0.0.1:3306/gear_checklist"`
-  - **后端也做成容器**:把它接进 MySQL 所在的 docker 网络,host 用 MySQL 的**容器名/服务名**:
-    `DATABASE_URL="mysql://gear:<DB_PASS>@<MYSQL>:3306/gear_checklist"`
 
-### 3. 装依赖 + 建表
+服务器是 ARM64，所以用 `GOARCH=arm64`（在服务器上 `uname -m` 看到 `aarch64` 就是）。x86 机器换成 `GOARCH=amd64`。`CGO_ENABLED=0` 让它不依赖服务器上的任何库。
+
+## 2. 从 Node.js 版切换（现有服务器）
+
+线上文件先都别删，回滚要用。
+
+### 2.1 备份数据库
+
 ```bash
-npm install
-npx prisma migrate dev --name init     # 首次:生成迁移并在库里建出 4 张表
-# 若在非交互/CI 环境报错,改用: npx prisma db push
+docker exec gear-mysql sh -c 'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction gear_checklist' \
+  | gzip > /root/gear_checklist-$(date +%F-%H%M).sql.gz
 ```
 
-### 4. 常驻运行(二选一)
-- **pm2(最省事)**:
-  ```bash
-  npm i -g pm2
-  pm2 start src/index.js --name gear-api
-  pm2 save && pm2 startup      # 开机自启
-  ```
-- **Docker**:用 `node:20-alpine` 写个 Dockerfile(`CMD ["node","src/index.js"]`),`--env-file .env`,和 MySQL 同网络,映射 3001。
+### 2.2 上传
 
-### 5. nginx 反向代理(前端 + API 同源)
+```bash
+scp server/bin/gear-api-linux-arm64 <服务器>:/root/outdoor-gear-checklist/server/bin/gear-api
+ssh <服务器> chmod +x /root/outdoor-gear-checklist/server/bin/gear-api
+```
+
+### 2.3 不影响线上，先试跑
+
+沿用 `server/.env` 里的数据库账号和 **`JWT_SECRET`**；密钥必须保持不变，否则所有用户都会被登出。若连接串配置了 TLS，先检查 `sslcert` / `sslidentity` 的路径：Go 从进程工作目录解析相对路径，可能与原 Prisma 的目录不同，建议改为绝对路径。证书参数默认启用完整校验，具体模式和参数冲突规则见 [README.md](README.md#mysql-tls)。
+
+```bash
+cd /root/outdoor-gear-checklist/server
+
+./bin/gear-api migrate            # 应输出：数据库已有所需的表，记为版本 1，现有表未改动
+./bin/gear-api version
+
+PORT=3003 ./bin/gear-api          # 和线上的 3002 并行，先确认没问题，Ctrl+C 停止
+```
+
+另开一个窗口验证：
+
+```bash
+curl -s localhost:3003/api/health                      # {"ok":true}
+
+curl -s -X POST localhost:3003/api/auth/login \
+  -H 'Content-Type: application/json' -d '{"email":"你的账号","password":"你的密码"}'
+curl -s localhost:3003/api/sync -H "Authorization: Bearer <上面返回的 token>"
+```
+
+用浏览器里现有的登录状态也可以：开发者工具 → Application → Local Storage 里有一项 `token`，拿它去请求 3003 的 `/api/sync`，能拿到数据就说明旧凭证在新版本里照样有效。
+
+### 2.4 切换
+
+```bash
+pm2 delete gear-api
+cd /root/outdoor-gear-checklist/server
+pm2 start bin/gear-api --name gear-api --interpreter none
+pm2 save
+```
+
+`--interpreter none` 是告诉 pm2 这是个可执行文件，不要用 Node 去跑它。名字沿用 `gear-api`，所以之前保存的 pm2 开机自启不用重做。
+
+### 2.5 验证
+
+```bash
+curl -s localhost:3002/api/health                      # 后端本身
+curl -s http://<服务器>/api/health                      # 经过 nginx
+pm2 logs gear-api --lines 20                           # 每个请求一行
+```
+
+然后在浏览器里登录一次，确认数据都在。
+
+## 3. 回滚
+
+```bash
+pm2 delete gear-api
+cd /root/outdoor-gear-checklist/server
+pm2 start src/index.js --name gear-api
+pm2 save
+```
+
+前提是服务器上旧版的文件（`src/`、`node_modules/`、`package.json`）还在。所以切换时不要删它们；确认新版本稳定运行几天之后再清理。
+
+数据不用回滚，两个版本读写的是同一套表：
+
+- Go 版没有改任何现有的表，只多建了一张记录版本的 `schema_migrations`，Node 版不认识它，互不影响。
+- Go 版写入的数据，Node 版照样能读；登录凭证和密码哈希两边通用。
+
+## 4. nginx
+
+不需要改，`/api/` 指向 `127.0.0.1:3002` 保持原样。
+
+有一处值得顺手补上：nginx 默认只允许 1 MB 的请求体，而后端允许 5 MB。数据多的用户一次推送可能被 nginx 挡下（413）。在 `location /api/` 里加一行：
+
 ```nginx
-server {
-    listen 80;
-    server_name 你的域名;
-
-    root /绝对路径/outdoor-gear-checklist/dist;   # 前端静态产物
-    index index.html;
-
-    location /api/ {
-        proxy_pass http://127.0.0.1:3001;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-    }
-    location / {
-        try_files $uri $uri/ /index.html;          # SPA 兜底
-    }
+location /api/ {
+    client_max_body_size 6m;
+    proxy_pass http://127.0.0.1:3002;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
 }
 ```
-建议顺手上 HTTPS:`certbot --nginx -d 你的域名`。
 
-### 6. 验证
-```bash
-curl -s localhost:3001/api/health      # 应返回 {"ok":true}
-curl -s -X POST localhost:3001/api/auth/register \
-  -H 'Content-Type: application/json' -d '{"email":"a@b.com","password":"123456"}'
-# 拿返回的 token,再测 GET/POST /api/sync
-```
+然后 `nginx -t && systemctl reload nginx`。
 
----
+## 5. 新服务器首次部署
 
-## 接口一览
-| 方法 | 路径 | 鉴权 | 说明 |
-|---|---|---|---|
-| GET | `/api/health` | 否 | 健康检查 |
-| POST | `/api/auth/register` | 否 | `{email,password}` → `{token,user}` |
-| POST | `/api/auth/login` | 否 | 同上 |
-| GET | `/api/sync` | 是(Bearer) | 拉取该用户全部数据 |
-| POST | `/api/sync` | 是(Bearer) | 推送整份数据(按 UUID upsert + 后写者赢) |
+1. 装 MySQL 8.0.19 或更新，建库和账号（必须是 `utf8mb4`，否则中文乱码）：
 
-## Redis
-v1 **用不到**,不用配。将来可用于:JWT 吊销黑名单、登录限流(防爆破)、会话缓存。要用时再加。
+   ```sql
+   CREATE DATABASE gear_checklist CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE USER 'gear'@'%' IDENTIFIED BY '<数据库密码>';
+   GRANT ALL PRIVILEGES ON gear_checklist.* TO 'gear'@'%';
+   ```
 
-## 安全红线
-- **绝不把 MySQL 3306 暴露公网**,只在宿主/容器网络内连。
-- `JWT_SECRET` 必须强随机,且 `.env` 不进版本库(已在 `.gitignore`)。
-- 上 HTTPS。
+2. 把 `bin/gear-api` 和 `.env`（照着 `.env.example` 填）放到同一个目录，`JWT_SECRET` 用 `openssl rand -hex 32` 生成。
+3. 在那个目录里执行 `./gear-api migrate`，再按 2.4 的写法用 pm2 启动。
+4. nginx 照第 4 节配置，并把端口改成后端实际监听的。
+
+## 6. 上线前检查
+
+- **`.env` 里的 `JWT_SECRET` 没有变。**
+- **每一个对外的域名**（包括走 HTTPS 的那个）在 nginx 里都有 `/api/` 的转发。少一个，那个域名下的登录和同步就会失败。
+- **MySQL 的 3306 端口没有对公网开放。** 后端和 MySQL 在同一台机器上，用不到对外暴露；容器端口映射写成 `127.0.0.1:3306:3306`，或者用防火墙挡住。
+- `pm2 save` 执行过，服务器重启后服务会自己起来。
