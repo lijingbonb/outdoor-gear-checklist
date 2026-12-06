@@ -1,19 +1,22 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, Package, AlertCircle, ChevronDown, Star } from 'lucide-react';
 import { Button } from './Button';
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from './AlertDialog';
 import { cn, formatMoney } from '../lib/utils';
 
 // 模块级组件：必须放在外部，否则每次 setState 都会重建它，
 // 进而卸载/重建其中的 <input>，打断中文输入法并丢失焦点。
 function EquipmentItem({ item, editingField, editingValue, onChangeValue, onBeginEdit, onSaveField, onDelete, onStar, starred }) {
   const inputClass =
-    'h-7 px-2 rounded-md border border-neutral-300 bg-white text-sm text-neutral-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-neutral-900/15 focus:border-neutral-400';
+    'h-7 min-w-0 px-2 rounded-md border border-neutral-300 bg-white text-sm text-neutral-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-neutral-900/15 focus:border-neutral-400';
   const pill = 'rounded-md bg-neutral-50 hover:bg-neutral-100 transition-colors cursor-text';
 
   const renderEditInput = (field, { type = 'text', step, width, placeholder } = {}) => (
     <input
       type={type}
       step={step}
+      inputMode={type === 'number' ? 'decimal' : undefined}
+      aria-label={'编辑装备' + ({ name: '名称', notes: '备注', weight: '重量', price: '价格' }[field])}
       value={editingValue}
       placeholder={placeholder}
       autoFocus
@@ -21,6 +24,7 @@ function EquipmentItem({ item, editingField, editingValue, onChangeValue, onBegi
       onChange={(e) => onChangeValue(e.target.value)}
       onBlur={() => onSaveField(field)}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
         if (e.key === 'Enter' || e.key === 'Escape') onSaveField(field);
       }}
       onClick={(e) => e.stopPropagation()}
@@ -28,16 +32,17 @@ function EquipmentItem({ item, editingField, editingValue, onChangeValue, onBegi
   );
 
   return (
-    <div className="group relative rounded-lg hover:bg-neutral-50 transition-colors px-3 py-2 pr-16">
+    <div className="equipment-item group min-w-0 rounded-lg hover:bg-neutral-50 transition-colors px-1 sm:px-3 py-3 sm:py-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
       {/* 收藏到常用装备 + 删除：右上角；移动端常显，桌面悬停显示 */}
+      <div className="equipment-actions col-start-2 row-start-1 flex items-start gap-1">
       {onStar && (
         <button
           onClick={onStar}
           className={cn(
-            'absolute right-9 top-2 p-1 rounded transition-all',
+            'flex h-11 w-11 shrink-0 items-center justify-center rounded transition-all',
             starred
               ? 'text-amber-500 opacity-100'
-              : 'text-neutral-300 hover:text-amber-500 opacity-100 md:opacity-0 md:group-hover:opacity-100'
+              : 'text-neutral-400 hover:text-amber-500 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100'
           )}
           title={starred ? '已在常用装备' : '收藏到常用装备'}
         >
@@ -46,54 +51,57 @@ function EquipmentItem({ item, editingField, editingValue, onChangeValue, onBegi
       )}
       <button
         onClick={onDelete}
-        className="absolute right-2 top-2 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity text-neutral-400 hover:text-red-600 p-1 rounded"
+        className="flex h-11 w-11 shrink-0 items-center justify-center opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 transition-opacity text-neutral-400 hover:text-red-600 rounded"
         title="删除"
       >
         <Trash2 size={15} />
       </button>
+      </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="contents">
         {/* 名称 +（紧跟）备注：窄屏独占一行 */}
-        <div className="flex items-center gap-2.5 min-w-0 basis-full sm:basis-auto sm:flex-1">
+        <div className="equipment-details col-start-1 row-start-1 flex items-start gap-2 min-w-0">
           <Package size={15} className="text-neutral-400 flex-shrink-0" />
-          <div className="flex items-center gap-2 flex-1 min-w-0">
+          <div className="flex flex-col gap-1 flex-1 min-w-0">
             {editingField === 'name' ? (
-              renderEditInput('name', { width: 'flex-1 min-w-0', placeholder: '装备名称' })
+              renderEditInput('name', { width: 'w-full sm:flex-1 min-w-0', placeholder: '装备名称' })
             ) : (
-              <h4
-                className={cn('font-medium text-sm text-neutral-900 truncate px-1.5 py-0.5 max-w-[55%]', pill)}
+              <button
+                type="button"
+                className={cn('max-w-full text-left font-medium text-sm text-neutral-900 break-words px-1.5 py-0.5', pill)}
                 onClick={() => onBeginEdit('name', item.name || '')}
                 title="点击编辑名称"
               >
                 {item.name || '未命名'}
-              </h4>
+              </button>
             )}
             {editingField === 'notes' ? (
-              renderEditInput('notes', { width: 'flex-1 min-w-0', placeholder: '备注' })
+              renderEditInput('notes', { width: 'w-full sm:flex-1 min-w-0', placeholder: '备注' })
             ) : (
-              <p
-                className={cn('text-xs truncate px-1.5 py-0.5 min-w-0', pill, item.notes ? 'text-neutral-400' : 'text-neutral-300')}
+              <button
+                type="button"
+                className={cn('max-w-full text-left text-xs break-words px-1.5 py-0.5 min-w-0', pill, item.notes ? 'text-neutral-500' : 'text-neutral-400')}
                 onClick={() => onBeginEdit('notes', item.notes || '')}
                 title="点击编辑备注"
               >
                 {item.notes || '添加备注'}
-              </p>
+              </button>
             )}
           </div>
         </div>
 
-        {/* 重量 + 价格：固定宽度两列，label 左 / 数值右，跨行对齐；窄屏换到第二行 */}
-        <div className="flex items-center gap-2 pl-[26px] sm:pl-0 flex-shrink-0">
+        <div className="equipment-numbers col-span-2 grid grid-cols-2 items-center gap-2 w-full min-w-0">
           {editingField === 'weight' ? (
-            renderEditInput('weight', { type: 'number', step: '0.1', width: 'w-24', placeholder: 'kg' })
+            renderEditInput('weight', { type: 'number', step: '0.1', width: 'w-full', placeholder: 'kg' })
           ) : (
-            <span
-              className={cn('flex items-baseline justify-between gap-2 w-24 px-2 py-0.5 text-xs', pill)}
+            <button
+              type="button"
+              className={cn('flex flex-wrap items-baseline justify-between gap-x-2 w-full min-w-0 px-2 py-1.5 text-xs text-left', pill)}
               onClick={() => onBeginEdit('weight', item.weight != null ? String(item.weight) : '')}
               title="点击编辑重量"
             >
               <span className="text-neutral-400 flex-shrink-0">重量</span>
-              <span className="tabular-nums whitespace-nowrap">
+              <span className="min-w-0 tabular-nums break-all">
                 {item.weight != null ? (
                   <span className="text-neutral-900 font-semibold">
                     {item.weight}
@@ -103,25 +111,26 @@ function EquipmentItem({ item, editingField, editingValue, onChangeValue, onBegi
                   <span className="text-neutral-300">— kg</span>
                 )}
               </span>
-            </span>
+            </button>
           )}
           {editingField === 'price' ? (
-            renderEditInput('price', { type: 'number', step: '0.01', width: 'w-28', placeholder: '¥' })
+            renderEditInput('price', { type: 'number', step: '0.01', width: 'w-full', placeholder: '¥' })
           ) : (
-            <span
-              className={cn('flex items-baseline justify-between gap-2 w-28 px-2 py-0.5 text-xs', pill)}
+            <button
+              type="button"
+              className={cn('flex flex-wrap items-baseline justify-between gap-x-2 w-full min-w-0 px-2 py-1.5 text-xs text-left', pill)}
               onClick={() => onBeginEdit('price', item.price != null ? String(item.price) : '')}
               title="点击编辑价格"
             >
               <span className="text-neutral-400 flex-shrink-0">价格</span>
-              <span className="tabular-nums whitespace-nowrap">
+              <span className="min-w-0 tabular-nums break-all">
                 {item.price != null ? (
                   <span className="text-neutral-900 font-semibold">¥{formatMoney(item.price)}</span>
                 ) : (
                   <span className="text-neutral-300">¥ —</span>
                 )}
               </span>
-            </span>
+            </button>
           )}
         </div>
       </div>
@@ -229,13 +238,13 @@ export default function CategorizedEquipmentList({
           const isCollapsed = collapsed[category.id];
 
           return (
-            <div key={category.id} className="bg-white rounded-xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4">
+            <div key={category.id} className="equipment-category min-w-0 bg-white rounded-xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-3 sm:p-4">
               {/* 区块头部：chevron 收起/展开；点击分类名可就地改名 */}
               <div className="flex items-center justify-between gap-2 px-1">
-                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <div className="flex items-center gap-1 min-w-0 flex-1">
                   <button
                     onClick={() => toggleCollapse(category.id)}
-                    className="flex items-center p-1 -ml-1 rounded-md hover:bg-neutral-100 transition-colors flex-shrink-0"
+                    className="flex items-center justify-center p-1 -ml-1 rounded-md hover:bg-neutral-100 transition-colors flex-shrink-0"
                     title={isCollapsed ? '展开' : '收起'}
                   >
                     <ChevronDown
@@ -245,11 +254,13 @@ export default function CategorizedEquipmentList({
                   </button>
                   {onUpdateCategoryName && editingCategoryId === category.id ? (
                     <input
+                      aria-label="分类名称"
                       className="flex-1 min-w-0 text-base font-semibold text-neutral-900 bg-white border border-neutral-400 rounded px-2 py-0.5 focus:outline-none focus:ring-2 focus:ring-neutral-900/15"
                       value={editingCategoryName}
                       onChange={(e) => setEditingCategoryName(e.target.value)}
                       onBlur={() => commitCategoryRename(category.id)}
                       onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing) return;
                         if (e.key === 'Enter') commitCategoryRename(category.id);
                         if (e.key === 'Escape') {
                           setEditingCategoryId(null);
@@ -259,11 +270,8 @@ export default function CategorizedEquipmentList({
                       autoFocus
                     />
                   ) : (
-                    <h3
-                      className={cn(
-                        'text-base font-semibold text-neutral-900 truncate min-w-0',
-                        onUpdateCategoryName && 'cursor-pointer hover:text-neutral-600'
-                      )}
+                    <h3 className="text-base font-semibold text-neutral-900 min-w-0">
+                    <button type="button" className="touch-target block max-w-full truncate text-left hover:text-neutral-600"
                       onClick={() => {
                         if (!onUpdateCategoryName) return;
                         setEditingCategoryId(category.id);
@@ -275,6 +283,7 @@ export default function CategorizedEquipmentList({
                       <span className="ml-2 text-xs font-normal text-neutral-400">
                         ({categoryEquipment.length})
                       </span>
+                    </button>
                     </h3>
                   )}
                 </div>
@@ -326,39 +335,31 @@ export default function CategorizedEquipmentList({
       </div>
 
       {/* 删除确认弹窗 */}
-      {deleteTarget && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center">
-          <div className="bg-white rounded-xl max-w-sm w-full p-6 shadow-2xl border border-neutral-200 animate-in fade-in-50 zoom-in-95 duration-150 mx-4">
-            <div className="flex items-center gap-3 mb-4">
+      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+          <AlertDialogContent className="max-w-sm">
+            <AlertDialogHeader className="flex-row items-center gap-3 space-y-0 text-left">
               <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-50 flex items-center justify-center">
                 <AlertCircle className="w-6 h-6 text-red-600" />
               </div>
-              <h3 className="font-semibold text-neutral-900 text-base">确认删除</h3>
-            </div>
-            <p className="text-sm text-neutral-500 mb-6">
-              此操作不可逆，确定要删除 "<span className="font-medium text-neutral-700">{deleteTarget.name}</span>" 吗？
-            </p>
-            <div className="flex justify-end gap-3">
-              <Button
-                onClick={() => setDeleteTarget(null)}
-                variant="ghost"
-                className="text-neutral-700 hover:bg-neutral-100"
-              >
-                取消
-              </Button>
-              <Button
+              <AlertDialogTitle className="font-semibold text-neutral-900 text-base">确认删除</AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogDescription>
+              此操作不可逆，确定要删除 "<span className="font-medium text-neutral-700">{deleteTarget?.name}</span>" 吗？
+            </AlertDialogDescription>
+            <AlertDialogFooter className="gap-2">
+              <AlertDialogCancel>取消</AlertDialogCancel>
+              <AlertDialogAction
                 onClick={() => {
-                  onDeleteEquipment(deleteTarget.id);
+                  if (deleteTarget) onDeleteEquipment(deleteTarget.id);
                   setDeleteTarget(null);
                 }}
                 className="bg-red-600 hover:bg-red-700 text-white font-medium"
               >
                 删除
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

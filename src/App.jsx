@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Plus, Trash2, Menu, Package, Download, Upload } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { useLocalStorage } from './hooks/useLocalStorage';
+import { useVisualViewport } from './hooks/useVisualViewport';
 import ProjectSelector from './components/ProjectSelector';
 import CategoryTree from './components/CategoryTree';
 import CategorizedEquipmentList from './components/CategorizedEquipmentList';
@@ -10,7 +11,6 @@ import ProjectForm from './components/ProjectForm';
 import { Button } from './components/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './components/Dialog';
 import { uuid } from './lib/uuid';
-import PriceValue from './components/PriceValue';
 import { api, toBackend, toFrontend } from './lib/api';
 import { useAuth } from './context/AuthContext';
 import AuthDialog from './components/AuthDialog';
@@ -87,14 +87,12 @@ function findCategoryName(categories, id) {
 }
 
 export default function App() {
+  useVisualViewport();
   const [projects, setProjects] = useLocalStorage('projects', []);
   const [library, setLibrary] = useLocalStorage('library', []); // 常用装备收藏库(跨设备同步)
   const [pickerCategoryId, setPickerCategoryId] = useState(null); // 打开复用弹窗的目标分类
   const [selectedProjectId, setSelectedProjectId] = useLocalStorage('selectedProjectId', null);
   const [expandedCategories, setExpandedCategories] = useLocalStorage('expandedCategories', {});
-  const [selectedCategoryId, setSelectedCategoryId] = useState(null);
-  const [editingCategoryId, setEditingCategoryId] = useState(null);
-  const [editingCategoryName, setEditingCategoryName] = useState('');
   const [editingProjectName, setEditingProjectName] = useState(false);
   const [projectNameDraft, setProjectNameDraft] = useState('');
   const [showProjectForm, setShowProjectForm] = useState(false);
@@ -105,6 +103,7 @@ export default function App() {
   const syncTimer = useRef(null);
   const syncReady = useRef(false); // 初次拉取完成前不回推,避免把云端覆盖成空
   const initedRef = useRef(false);
+  const importInputRef = useRef(null);
 
   const renderAuthControl = () =>
     isLoggedIn ? (
@@ -115,15 +114,16 @@ export default function App() {
         </button>
       </div>
     ) : (
-      <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setShowAuth(true)}>
+      <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => { setShowMobileMenu(false); setShowAuth(true); }}>
         登录 / 注册
       </Button>
     );
 
   // 项目名：点击标题就地改名（Enter/失焦提交,Esc 取消）,改动经防抖 push 同步云端
-  const renderProjectTitle = (baseClass) =>
-    editingProjectName ? (
+  const renderProjectTitle = (baseClass, location) =>
+    editingProjectName === location ? (
       <input
+        aria-label="项目名称"
         className={`${baseClass} w-full min-w-0 bg-white border border-neutral-400 rounded px-2 py-0.5 focus:outline-none focus:ring-2 focus:ring-neutral-900/15`}
         value={projectNameDraft}
         onChange={(e) => setProjectNameDraft(e.target.value)}
@@ -132,6 +132,7 @@ export default function App() {
           setEditingProjectName(false);
         }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === 'Enter') {
             handleUpdateProjectName(selectedProject.id, projectNameDraft);
             setEditingProjectName(false);
@@ -141,15 +142,16 @@ export default function App() {
         autoFocus
       />
     ) : (
-      <h1
-        className={`${baseClass} truncate cursor-pointer hover:text-neutral-600`}
+      <h1 className={`${baseClass} min-w-0`}>
+      <button type="button" className="touch-target block max-w-full truncate text-left hover:text-neutral-600"
         onClick={() => {
           setProjectNameDraft(selectedProject.name);
-          setEditingProjectName(true);
+          setEditingProjectName(location);
         }}
         title="点击重命名项目"
       >
         {selectedProject.name}
+      </button>
       </h1>
     );
 
@@ -540,59 +542,62 @@ export default function App() {
       try {
         const importedData = JSON.parse(event.target.result);
 
-        if (!importedData.projectName || !importedData.equipment) {
+        if (typeof importedData.projectName !== 'string' || !importedData.projectName.trim() ||
+            !Array.isArray(importedData.categories) || !Array.isArray(importedData.equipment)) {
           throw new Error('无效的导入文件格式');
         }
 
         const newProject = {
-          id: uuid(),
+          ...copyProjectAsImport({
+            name: importedData.projectName,
+            categories: importedData.categories,
+            equipment: importedData.equipment,
+          }),
           name: `${importedData.projectName} (导入)`,
-          categories: importedData.categories || [],
-          equipment: importedData.equipment.map((item) => ({
-            ...item,
-            id: uuid(),
-          })),
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
         };
 
         setProjects([...projects, newProject]);
         setSelectedProjectId(newProject.id);
+        setShowMobileMenu(false);
         toast.success(`项目 "${newProject.name}" 导入成功`);
       } catch (error) {
         toast.error(`导入失败：${error.message}`);
       }
     };
+    reader.onerror = () => toast.error('导入失败：无法读取文件');
     reader.readAsText(file);
     e.target.value = '';
   };
 
-  const getCategoryName = (categoryId) => {
-    if (!selectedProject) return null;
-    const findCategory = (cats) => {
-      for (let cat of cats) {
-        if (cat.id === categoryId) return cat.name;
-        if (cat.children) {
-          const found = findCategory(cat.children);
-          if (found) return found;
-        }
-      }
-      return null;
-    };
-    return findCategory(selectedProject.categories) || '未分类';
-  };
-
   const handleQuickAddCategory = () => {
     handleAddCategory('新分类');
-    toast.success('已添加分类，双击可重命名');
+    toast.success('已添加分类，点击名称可重命名');
   };
 
+  const renderDataControls = () => (
+    <div className="space-y-2">
+      <div className="flex gap-2">
+        {['json', 'csv'].map((format) => (
+          <Button key={format} onClick={() => handleExportData(format)} variant="outline"
+            size="sm" className="flex-1 text-xs" aria-label={`导出 ${format.toUpperCase()}`}>
+            <Download size={14} className="mr-1" />{format.toUpperCase()}
+          </Button>
+        ))}
+      </div>
+      <Button variant="outline" className="w-full text-xs" onClick={() => importInputRef.current?.click()}>
+        <Upload size={14} className="mr-1" />导入 JSON
+      </Button>
+    </div>
+  );
+
   return (
-    <div className="bg-neutral-50 min-h-screen text-neutral-900">
+    <div className="app-shell bg-neutral-50 text-neutral-900">
+      <input ref={importInputRef} type="file" accept=".json,application/json"
+        aria-label="导入项目文件" onChange={handleImportData} className="hidden" />
       {!selectedProject ? (
         /* 没有项目时的全屏欢迎界面 */
-        <div className="min-h-screen flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] px-8 py-12 text-center max-w-sm">
+        <div className="app-shell app-layout flex items-center justify-center">
+          <div className="min-w-0 bg-white rounded-2xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] px-5 sm:px-8 py-12 text-center max-w-sm">
             <div className="w-14 h-14 rounded-2xl bg-neutral-900 flex items-center justify-center mx-auto mb-5">
               <Package size={26} className="text-white" />
             </div>
@@ -615,20 +620,23 @@ export default function App() {
               <Plus size={18} className="mr-2" />
               {projects.length === 0 ? '创建第一个项目' : '新建项目'}
             </Button>
+            <Button variant="outline" className="w-full mt-3" onClick={() => importInputRef.current?.click()}>
+              <Upload size={16} className="mr-2" />导入 JSON
+            </Button>
             <div className="mt-4 flex justify-center">{renderAuthControl()}</div>
           </div>
         </div>
       ) : (
         /* 有项目时的布局：顶部标题栏 + 三栏 */
-        <div className="p-5 lg:p-6 min-h-screen md:h-screen md:flex md:flex-col md:overflow-hidden">
+        <div className="app-layout app-shell lg:h-[100dvh] lg:flex lg:flex-col lg:overflow-hidden">
           {/* 顶部标题栏（桌面）——锚定整个页面，突出当前项目 */}
-          <header className="hidden md:flex items-center justify-between gap-4 bg-white rounded-xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] px-5 py-3.5 mb-3 shrink-0">
+          <header className="hidden lg:flex items-center justify-between gap-4 bg-white rounded-xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] px-5 py-3.5 mb-3 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-lg bg-neutral-900 flex items-center justify-center flex-shrink-0">
                 <Package size={20} className="text-white" />
               </div>
               <div className="min-w-0">
-                {renderProjectTitle('text-lg font-semibold tracking-tight text-neutral-900 leading-tight')}
+                {renderProjectTitle('text-lg font-semibold tracking-tight text-neutral-900 leading-tight', 'desktop')}
                 <p className="text-xs text-neutral-500 mt-0.5">
                   共 {equipCount} 件装备 · 总重 {totalWeight.toFixed(2)} kg
                 </p>
@@ -659,209 +667,34 @@ export default function App() {
             </div>
           </header>
 
-          <div className="grid grid-cols-12 gap-5 items-stretch md:flex-1 md:min-h-0">
+          <div className="grid grid-cols-12 gap-5 items-stretch lg:flex-1 lg:min-h-0">
           {/* 左侧栏 - col-span-3: 分类 + 数据 */}
-          <div className="hidden md:flex col-span-3 flex-col gap-5 md:h-full md:min-h-0">
-            {/* 卡片：分类列表 */}
-            <div className="bg-white rounded-xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4 flex flex-col flex-1 min-h-0">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-base font-semibold text-neutral-900 tracking-tight">分类</h2>
-                <span className="text-xs text-neutral-400 font-normal">
-                  {selectedProject.categories.length} 个
-                </span>
-              </div>
-
-              <div className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1">
-                {selectedProject.categories.length === 0 ? (
-                  <div className="text-center py-8 px-2">
-                    <p className="text-sm text-neutral-500 mb-1">还没有分类</p>
-                    <p className="text-xs text-neutral-400 leading-relaxed">
-                      先建一个分类（如「背包」「衣物」），<br />再往里面添加装备
-                    </p>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-1.5">
-                    {selectedProject.categories.map((category) => {
-                      const catItems = selectedProject.equipment.filter(e => e.categoryId === category.id);
-                      const catWeight = catItems.reduce((s, e) => s + (e.weight || 0), 0);
-                      const catPrice = catItems.reduce((s, e) => s + (e.price || 0), 0);
-                      return (
-                      <div key={category.id}>
-                        <div className="group w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg text-neutral-700 bg-neutral-50 hover:bg-neutral-100 transition-all border border-neutral-200" onClick={() => setSelectedCategoryId(category.id)}>
-                          <div className="flex-1 min-w-0">
-                            {editingCategoryId === category.id ? (
-                              <input
-                                className="bg-white border border-neutral-400 rounded px-1 py-0.5 text-sm w-full text-neutral-900 focus:outline-none"
-                                value={editingCategoryName}
-                                onChange={(e) => setEditingCategoryName(e.target.value)}
-                                onBlur={() => {
-                                  handleUpdateCategoryName(category.id, editingCategoryName);
-                                  setEditingCategoryId(null);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    handleUpdateCategoryName(category.id, editingCategoryName);
-                                    setEditingCategoryId(null);
-                                  }
-                                }}
-                                onDoubleClick={(e) => e.stopPropagation()}
-                                onClick={(e) => e.stopPropagation()}
-                                autoFocus
-                              />
-                            ) : (
-                              <span
-                                className={`truncate cursor-pointer hover:text-neutral-900 ${selectedCategoryId === category.id ? 'text-neutral-900 font-semibold' : ''}`}
-                                onDoubleClick={() => {
-                                  setEditingCategoryId(category.id);
-                                  setEditingCategoryName(category.name);
-                                }}
-                                title="双击重命名"
-                              >
-                                {category.name}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1 ml-2 flex-shrink-0">
-                            <span className="flex items-baseline gap-1.5 flex-shrink-0 text-[11px] text-neutral-400 font-normal tabular-nums">
-                              <span className="w-12 text-right whitespace-nowrap flex-shrink-0">{catWeight.toFixed(1)} kg</span>
-                              <PriceValue value={catPrice} />
-                            </span>
-                            <button
-                              className="opacity-0 group-hover:opacity-100 transition-opacity text-neutral-400 hover:text-red-600 p-0.5 rounded"
-                              onClick={(e) => { e.stopPropagation(); handleDeleteCategory(category.id); }}
-                              title="删除分类"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </div>
-                        {category.children && category.children.length > 0 && (
-                          <div className="ml-2 flex flex-col gap-1.5 mt-1.5">
-                            {category.children.map((child) => {
-                              const childItems = selectedProject.equipment.filter(e => e.categoryId === child.id);
-                              const childWeight = childItems.reduce((s, e) => s + (e.weight || 0), 0);
-                              const childPrice = childItems.reduce((s, e) => s + (e.price || 0), 0);
-                              return (
-                              <div
-                                key={child.id}
-                                className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg transition-all border cursor-pointer group ${
-                                  selectedCategoryId === child.id
-                                    ? 'bg-neutral-200 text-neutral-900 border-neutral-300'
-                                    : 'bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-neutral-100'
-                                }`}
-                                onClick={() => setSelectedCategoryId(child.id)}
-                              >
-                                <div className="flex-1 min-w-0">
-                                  {editingCategoryId === child.id ? (
-                                    <input
-                                      className="bg-white border border-neutral-400 rounded px-1 py-0.5 text-xs w-full text-neutral-900 focus:outline-none"
-                                      value={editingCategoryName}
-                                      onChange={(e) => setEditingCategoryName(e.target.value)}
-                                      onBlur={() => {
-                                        handleUpdateCategoryName(child.id, editingCategoryName);
-                                        setEditingCategoryId(null);
-                                      }}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                          handleUpdateCategoryName(child.id, editingCategoryName);
-                                          setEditingCategoryId(null);
-                                        }
-                                      }}
-                                      onDoubleClick={(e) => e.stopPropagation()}
-                                      onClick={(e) => e.stopPropagation()}
-                                      autoFocus
-                                    />
-                                  ) : (
-                                    <span
-                                      className="truncate cursor-pointer hover:text-neutral-900"
-                                      onDoubleClick={() => {
-                                        setEditingCategoryId(child.id);
-                                        setEditingCategoryName(child.name);
-                                      }}
-                                    >
-                                      {child.name}
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="flex items-baseline gap-1.5 ml-2 flex-shrink-0 text-[11px] text-neutral-400 font-normal tabular-nums">
-                                  <span className="w-12 text-right whitespace-nowrap flex-shrink-0">{childWeight.toFixed(1)} kg</span>
-                                  <PriceValue value={childPrice} />
-                                </span>
-                              </div>
-                            );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* 明显的添加分类按钮 */}
-              <Button
-                variant="outline"
-                onClick={handleQuickAddCategory}
-                className="w-full mt-3 border-dashed shrink-0"
-              >
-                <Plus size={16} className="mr-1.5" />
-                添加分类
-              </Button>
+          <div className="hidden lg:flex min-w-0 col-span-3 flex-col gap-5 lg:h-full lg:min-h-0">
+            <div className="bg-white rounded-xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-3 flex-1 min-h-0 overflow-y-auto">
+              <CategoryTree
+                categories={selectedProject.categories}
+                equipment={selectedProject.equipment}
+                expandedCategories={expandedCategories}
+                onToggleCategory={handleToggleCategory}
+                onAddCategory={handleAddCategory}
+                onDeleteCategory={handleDeleteCategory}
+                onUpdateCategoryName={handleUpdateCategoryName}
+              />
             </div>
-
-            {/* 卡片：数据管理 */}
             <div className="bg-white rounded-xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4 shrink-0">
               <p className="text-base font-semibold text-neutral-900 tracking-tight mb-3">数据</p>
-              <div className="space-y-2">
-                <div className="flex gap-2">
-                  <Button
-                    onClick={() => handleExportData('json')}
-                    variant="outline"
-                    size="sm"
-                    className="flex-1 text-xs h-8"
-                  >
-                    <Download size={14} className="mr-1" />
-                    JSON
-                  </Button>
-                  <Button
-                    onClick={() => handleExportData('csv')}
-                    variant="outline"
-                    size="sm"
-                    className="flex-1 text-xs h-8"
-                  >
-                    <Download size={14} className="mr-1" />
-                    CSV
-                  </Button>
-                </div>
-                <label className="block">
-                  <Button
-                    variant="outline"
-                    className="w-full cursor-pointer text-xs h-8"
-                  >
-                    <Upload size={14} className="mr-1" />
-                    导入
-                  </Button>
-                  <input
-                    type="file"
-                    accept=".json"
-                    onChange={handleImportData}
-                    className="hidden"
-                  />
-                </label>
-              </div>
+              {renderDataControls()}
             </div>
           </div>
-
           {/* 中间栏 - col-span-6: 分类分组装备列表 */}
-          <div className="col-span-12 md:col-span-6 md:h-full md:min-h-0 md:overflow-y-auto md:pr-1">
+          <div className="min-w-0 col-span-12 lg:col-span-6 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:pr-1">
             {/* 移动端顶栏 */}
-            <div className="md:hidden flex items-center justify-between bg-white rounded-xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4 mb-4 sticky top-0 z-40">
+            <div className="mobile-toolbar lg:hidden flex items-center justify-between gap-2 bg-white rounded-xl border border-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4 mb-4 sticky top-0 z-40">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-lg bg-neutral-900 flex items-center justify-center flex-shrink-0">
                   <Package size={18} className="text-white" />
                 </div>
-                {renderProjectTitle('text-base font-semibold tracking-tight text-neutral-900')}
+                {renderProjectTitle('text-base font-semibold tracking-tight text-neutral-900', 'mobile')}
               </div>
               <Button
                 onClick={() => setShowMobileMenu(true)}
@@ -887,7 +720,7 @@ export default function App() {
             />
 
             {/* 移动端：统计与饼图（桌面在右栏显示） */}
-            <div className="md:hidden mt-4">
+            <div className="lg:hidden mt-4">
               <WeightChart
                 equipment={selectedProject.equipment}
                 categories={selectedProject.categories}
@@ -896,7 +729,7 @@ export default function App() {
           </div>
 
           {/* 右侧栏 - col-span-3: 统计与饼图 */}
-          <div className="hidden md:flex col-span-3 flex-col gap-4 md:h-full md:min-h-0 md:overflow-y-auto">
+          <div className="hidden lg:flex min-w-0 col-span-3 flex-col gap-4 lg:h-full lg:min-h-0 lg:overflow-y-auto">
             <WeightChart
               equipment={selectedProject.equipment}
               categories={selectedProject.categories}
@@ -908,7 +741,7 @@ export default function App() {
 
     {/* 移动端侧边栏 */}
     <Dialog open={showMobileMenu} onOpenChange={setShowMobileMenu}>
-        <DialogContent className="max-w-[264px] p-4 max-h-[90vh] overflow-y-auto left-0 translate-x-0 rounded-r-lg">
+        <DialogContent className="mobile-menu-panel block p-4" aria-describedby={undefined}>
           <DialogHeader className="text-left">
             <DialogTitle className="text-lg font-semibold tracking-tight">菜单</DialogTitle>
           </DialogHeader>
@@ -941,6 +774,13 @@ export default function App() {
                   onUpdateCategoryName={handleUpdateCategoryName}
                 />
               </div>
+            </div>
+          )}
+
+          {selectedProject && (
+            <div className="mt-5 border-t border-neutral-200 pt-4">
+              <p className="text-xs font-semibold text-neutral-700 mb-3">数据</p>
+              {renderDataControls()}
             </div>
           )}
 

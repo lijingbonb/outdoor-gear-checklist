@@ -9,8 +9,8 @@ import {
 
 export default function ProjectSelector({ projects, selectedProjectId, onSelectProject }) {
   return (
-    <Select value={selectedProjectId ? String(selectedProjectId) : ''} onValueChange={(value) => onSelectProject(value ? Number(value) : null)}>
-      <SelectTrigger className="w-full">
+    <Select value={selectedProjectId != null ? String(selectedProjectId) : ''} onValueChange={(value) => onSelectProject(projects.find((project) => String(project.id) === value)?.id ?? null)}>
+      <SelectTrigger className="w-full min-w-0" aria-label="切换项目">
         <SelectValue placeholder="选择项目..." />
       </SelectTrigger>
       <SelectContent>

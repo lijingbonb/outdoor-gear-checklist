@@ -1,5 +1,7 @@
+import { twMerge } from 'tailwind-merge';
+
 export function cn(...classes) {
-  return classes.filter(Boolean).join(' ');
+  return twMerge(classes.filter(Boolean).join(' '));
 }
 
 // 金额格式化：始终保留两位小数（无小数补 .00），并消除浮点噪声。

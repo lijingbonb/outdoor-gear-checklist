@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Plus, X, Search, Package, Trash2 } from 'lucide-react';
+import { Plus, Search, Package, Trash2 } from 'lucide-react';
 import { Button } from './Button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from './Dialog';
 import { formatMoney } from '../lib/utils';
 
 // 添加装备到某分类的弹窗:新建空白 / 从常用装备(收藏库)复用。
@@ -21,31 +22,18 @@ export default function LibraryPicker({
     .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
   return (
-    <div
-      className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-white rounded-xl shadow-2xl w-full max-w-md border border-neutral-200 max-h-[85vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-md p-0 sm:p-0 gap-0 flex flex-col" aria-describedby={undefined}>
         {/* 头部 */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-200 flex-shrink-0">
-          <h2 className="text-base font-semibold tracking-tight text-neutral-900 truncate">
+        <DialogHeader className="pl-5 pr-16 py-4 border-b border-neutral-200 flex-shrink-0">
+          <DialogTitle className="text-base font-semibold tracking-tight text-neutral-900 break-words">
             添加装备到「{categoryName}」
-          </h2>
-          <button
-            onClick={onClose}
-            className="text-neutral-400 hover:text-neutral-900 p-1 rounded-md hover:bg-neutral-100 flex-shrink-0"
-            title="关闭"
-          >
-            <X size={18} />
-          </button>
-        </div>
+          </DialogTitle>
+        </DialogHeader>
 
-        <div className="p-5 flex flex-col gap-4 overflow-y-auto">
+        <div className="p-5 min-h-0 flex flex-col gap-4 overflow-y-auto overscroll-contain">
           {/* 新建空白装备 */}
-          <Button onClick={onCreateBlank} className="w-full justify-center">
+          <Button onClick={onCreateBlank} className="w-full justify-center shrink-0">
             <Plus size={16} className="mr-1.5" />
             新建空白装备
           </Button>
@@ -79,7 +67,7 @@ export default function LibraryPicker({
             ) : list.length === 0 ? (
               <p className="text-xs text-neutral-400 text-center py-4">没有匹配「{q}」的常用装备</p>
             ) : (
-              <div className="space-y-1.5 max-h-[40vh] overflow-y-auto">
+              <div className="space-y-1.5">
                 {list.map((l) => {
                   const already =
                     existingNames && existingNames.has((l.name || '').trim().toLowerCase());
@@ -89,7 +77,7 @@ export default function LibraryPicker({
                       className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 pl-3 pr-1.5 py-2"
                     >
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1 min-w-0">
                           <span className="text-sm font-medium text-neutral-900 truncate">{l.name}</span>
                           {already && (
                             <span className="text-[10px] text-neutral-400 flex-shrink-0 whitespace-nowrap">
@@ -97,7 +85,7 @@ export default function LibraryPicker({
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-neutral-400 tabular-nums mt-0.5">
+                        <div className="text-xs text-neutral-500 tabular-nums mt-0.5 break-all">
                           {l.weight != null ? `${l.weight} kg` : '— kg'} · ¥{formatMoney(l.price)}
                         </div>
                       </div>
@@ -126,7 +114,7 @@ export default function LibraryPicker({
             )}
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

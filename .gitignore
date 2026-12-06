@@ -24,3 +24,7 @@ server/bin/
 # 系统杂项
 Thumbs.db
 .DS_Store
+
+# 浏览器回归产物
+test-results/
+playwright-report/

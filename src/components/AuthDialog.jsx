@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { toast } from 'sonner';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from './Dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './Dialog';
 import { Button } from './Button';
 import { Input } from './Input';
 import { useAuth } from '../context/AuthContext';
@@ -44,6 +44,8 @@ export default function AuthDialog({ open, onOpenChange, onAuthed }) {
         <div className="space-y-3 mt-2">
           <Input
             type="email"
+            aria-label="邮箱"
+            autoComplete="email"
             placeholder="邮箱"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -51,6 +53,8 @@ export default function AuthDialog({ open, onOpenChange, onAuthed }) {
           />
           <Input
             type="password"
+            aria-label="密码"
+            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
             placeholder="密码(至少 6 位)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -68,9 +72,9 @@ export default function AuthDialog({ open, onOpenChange, onAuthed }) {
           >
             {mode === 'login' ? '没有账号?去注册' : '已有账号?去登录'}
           </button>
-          <p className="text-[11px] text-neutral-400 text-center leading-relaxed">
+          <DialogDescription className="text-[11px] text-neutral-400 text-center leading-relaxed">
             登录后数据会同步到云端;不登录也能用,数据留在本机浏览器。
-          </p>
+          </DialogDescription>
         </div>
       </DialogContent>
     </Dialog>

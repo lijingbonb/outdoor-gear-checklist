@@ -87,15 +87,15 @@ export default function WeightChart({ equipment, categories }) {
   }
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="weight-chart min-w-0 flex flex-col gap-3.5">
       {/* 总重量 + 总金额（露在最上面） */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="stats-summary grid grid-cols-2 gap-3">
         <div className="bg-white border border-neutral-200 rounded-xl p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           <div className="flex items-center gap-1.5 mb-1.5">
             <Scale size={14} className="text-neutral-400" />
             <p className="text-xs font-medium text-neutral-500">总重量</p>
           </div>
-          <p className="text-xl font-bold tracking-tight text-neutral-900 leading-none">
+          <p className="stat-value text-xl font-bold tracking-tight text-neutral-900 leading-tight">
             {stats.totalWeight.toFixed(2)}
             <span className="text-xs font-normal text-neutral-400"> kg</span>
           </p>
@@ -105,7 +105,7 @@ export default function WeightChart({ equipment, categories }) {
             <DollarSign size={14} className="text-neutral-400" />
             <p className="text-xs font-medium text-neutral-500">总金额</p>
           </div>
-          <p className="text-xl font-bold tracking-tight text-neutral-900 leading-none">
+          <p className="stat-value text-xl font-bold tracking-tight text-neutral-900 leading-tight">
             <span className="text-xs font-normal text-neutral-400">¥</span>
             {stats.totalPrice.toFixed(2)}
           </p>
@@ -151,7 +151,7 @@ export default function WeightChart({ equipment, categories }) {
           {/* 分类详情：两列网格,每格上名字下数据 */}
           <div className="mt-5">
             <p className="text-xs font-semibold text-neutral-700 mb-2">分类详情</p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="stats-details grid grid-cols-2 gap-2">
               {stats.chartData.map((item, idx) => (
                 <div
                   key={item.name}
@@ -164,8 +164,8 @@ export default function WeightChart({ equipment, categories }) {
                     />
                     <span className="text-sm text-neutral-800 truncate font-medium">{item.name}</span>
                   </div>
-                  <div className="flex items-baseline gap-1 pl-4 tabular-nums">
-                    <span className="font-bold text-neutral-900 text-sm tracking-tight">
+                  <div className="flex flex-wrap items-baseline gap-1 tabular-nums">
+                    <span className="stat-value min-w-0 font-bold text-neutral-900 text-sm tracking-tight">
                       {item.value.toFixed(2)}
                     </span>
                     <span className="text-xs font-normal text-neutral-400">kg</span>

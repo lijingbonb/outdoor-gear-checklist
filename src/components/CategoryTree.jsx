@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, Plus, Trash2, Pencil } from 'lucide-react';
 import { Button } from './Button';
 import CategoryForm from './CategoryForm';
-import PriceValue from './PriceValue';
+import { formatMoney } from '../lib/utils';
 
 export default function CategoryTree({
   categories,
@@ -48,14 +48,13 @@ export default function CategoryTree({
     return (
       <div key={category.id}>
         <div
-          className={`w-full flex items-center gap-1.5 px-2 py-2.5 rounded-lg bg-neutral-50 border border-neutral-200 ${
-            level > 0 ? 'ml-3' : ''
-          }`}
+          className="min-w-0 flex flex-wrap items-center gap-1 px-2 py-2 rounded-lg bg-neutral-50 border border-neutral-200"
         >
           {hasChildren ? (
             <button
               onClick={() => onToggleCategory(category.id)}
-              className="flex-shrink-0 flex items-center p-1 -m-1"
+              className="flex-shrink-0 flex h-11 w-11 items-center justify-center rounded-md hover:bg-neutral-200"
+              aria-expanded={!!isExpanded}
               title={isExpanded ? '收起' : '展开'}
             >
               <ChevronDown
@@ -67,14 +66,16 @@ export default function CategoryTree({
             <div className="w-1 flex-shrink-0" />
           )}
 
-          <div className="flex-1 min-w-0 flex items-center gap-2">
+          <div className="grow basis-28 min-w-0 flex flex-col gap-1">
             {isEditing ? (
               <input
                 className="w-full bg-white border border-neutral-400 rounded px-2 py-1 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900/15"
                 value={editingName}
+                aria-label="分类名称"
                 onChange={(e) => setEditingName(e.target.value)}
                 onBlur={() => commitRename(category.id)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
                   if (e.key === 'Enter') commitRename(category.id);
                   if (e.key === 'Escape') {
                     setEditingId(null);
@@ -85,20 +86,20 @@ export default function CategoryTree({
               />
             ) : (
               <>
-                <span className="flex-1 min-w-0 text-sm font-medium text-neutral-800 truncate">{category.name}</span>
-                <span className="flex items-baseline gap-1.5 flex-shrink-0 text-[11px] text-neutral-400 tabular-nums">
-                  <span className="w-12 text-right whitespace-nowrap flex-shrink-0">{weight.toFixed(1)} kg</span>
-                  <PriceValue value={price} />
+                <span className="min-w-0 text-sm font-medium text-neutral-800 break-words">{category.name}</span>
+                <span className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-neutral-500 tabular-nums break-all">
+                  <span>{weight.toFixed(1)} kg</span>
+                  <span>¥{formatMoney(price)}</span>
                 </span>
               </>
             )}
           </div>
 
           {!isEditing && (
-            <div className="flex items-center gap-1 flex-shrink-0">
+            <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
               {onUpdateCategoryName && (
                 <button
-                  className="h-8 w-8 flex items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-200 active:bg-neutral-200"
+                  className="h-11 w-11 flex items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-200 active:bg-neutral-200"
                   onClick={() => {
                     setEditingId(category.id);
                     setEditingName(category.name);
@@ -109,7 +110,7 @@ export default function CategoryTree({
                 </button>
               )}
               <button
-                className="h-8 w-8 flex items-center justify-center rounded-md text-neutral-400 hover:bg-red-50 hover:text-red-600 active:bg-red-50 active:text-red-600"
+                className="h-11 w-11 flex items-center justify-center rounded-md text-neutral-400 hover:bg-red-50 hover:text-red-600 active:bg-red-50 active:text-red-600"
                 onClick={() => onDeleteCategory(category.id)}
                 title="删除分类"
               >
@@ -120,7 +121,7 @@ export default function CategoryTree({
         </div>
 
         {isExpanded && hasChildren && (
-          <div className="mt-1.5 space-y-1.5">
+          <div className="mt-1.5 space-y-1.5 pl-2 min-w-0">
             {category.children.map((child) => renderCategory(child, level + 1))}
           </div>
         )}
